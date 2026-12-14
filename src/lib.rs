@@ -24,7 +24,7 @@ use std::io::{self, Write};
 use std::marker::PhantomData;
 
 /// The first line of every file. A file that starts with anything else is not read.
-pub const VERSION: &str = "steptape 1";
+pub const FORMAT: &str = "steptape 1";
 
 /// A value that is written as a few CSV columns: a step's input, or the state you check after a step.
 ///
@@ -120,7 +120,7 @@ impl<W: Write, I: Row, S: Row> Recorder<W, I, S> {
     pub fn new(mut out: W, start: &S) -> io::Result<Self> {
         let empty = vec![String::new(); I::COLUMNS.len()];
         let start = [empty, fields(start)].concat().join(",");
-        let head = format!("{VERSION}\n{}\nstart,{start}\n", header::<I, S>());
+        let head = format!("{FORMAT}\n{}\nstart,{start}\n", header::<I, S>());
         out.write_all(head.as_bytes())?;
         Ok(Self {
             out,
@@ -203,11 +203,11 @@ impl<I: Row, S: Row> Tape<I, S> {
         let text = text.strip_prefix('\u{feff}').unwrap_or(text);
         let mut lines = text.lines().enumerate().map(|(i, l)| (i + 1, l));
         match lines.next().map(|(n, l)| (n, l.trim_end_matches(','))) {
-            Some((_, VERSION)) => {}
+            Some((_, FORMAT)) => {}
             Some((n, other)) => {
                 return Err(error(
                     n,
-                    format!("expected \"{VERSION}\", found \"{other}\""),
+                    format!("expected \"{FORMAT}\", found \"{other}\""),
                 ));
             }
             None => {
