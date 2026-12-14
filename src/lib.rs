@@ -210,7 +210,12 @@ impl<I: Row, S: Row> Tape<I, S> {
                     format!("expected \"{VERSION}\", found \"{other}\""),
                 ));
             }
-            None => return Err(error(1, "the file is empty".into())),
+            None => {
+                return Err(error(
+                    1,
+                    "no complete line (each line ends with a newline)".into(),
+                ));
+            }
         }
         let want = header::<I, S>();
         match lines.next() {
@@ -680,7 +685,11 @@ mod tests {
             (Thrust([0.; 2]), ball(1., 2.)),
             (Thrust([0.; 2]), ball(3., 4.)),
         ]);
-        assert_eq!(parse(""), "line 1: the file is empty");
+        assert_eq!(
+            parse(""),
+            "line 1: no complete line (each line ends with a newline)"
+        );
+        assert_eq!(parse("steptape 1"), parse(""));
         assert!(parse("seconds,fps\n").starts_with("line 1: expected \"steptape 1\""));
         assert!(parse(&whole.replace("vy", "speed")).starts_with("line 2: expected the header"));
         assert_eq!(

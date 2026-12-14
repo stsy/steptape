@@ -92,7 +92,8 @@ let replay = Replay::new(tape).tolerance(0.001);
 ## Catch drift in CI
 
 Check a short recording into your tests and replay it there. Any change that makes the simulation read something
-outside its inputs fails the test and names the step.
+outside its inputs fails the test and names the step. Keep the newline at the end of the file: a last line without
+one is read as cut short and left out, so an editor that strips it makes the test replay one step less.
 
 ```rust
 #[test]
