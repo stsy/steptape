@@ -163,11 +163,13 @@ impl std::fmt::Display for ParseError {
 impl std::error::Error for ParseError {}
 
 impl<I: Row, S: Row> Tape<I, S> {
-    /// Reads a recording. A last line cut short (the program was killed while writing it) is left out. Any other
+    /// Reads a recording. A last line without a newline is left out: the recorder ends every line with one, so a
+    /// line without it was cut short when the program was killed, and its last number may be cut too. Any other
     /// line that cannot be read is an error that names it, and so is a step out of order: a lost line would shift
     /// every step after it.
     pub fn parse(text: &str) -> Result<Self, ParseError> {
         let error = |line: usize, reason: String| ParseError { line, reason };
+        let text = &text[..text.rfind('\n').map_or(0, |end| end + 1)];
         let mut lines = text.lines().enumerate().map(|(i, l)| (i + 1, l));
         match lines.next() {
             Some((_, VERSION)) => {}
@@ -203,8 +205,7 @@ impl<I: Row, S: Row> Tape<I, S> {
         };
         let rows: Vec<(usize, &str)> = lines.filter(|(_, l)| !l.is_empty()).collect();
         let mut steps = Vec::with_capacity(rows.len());
-        for (k, &(n, line)) in rows.iter().enumerate() {
-            let cut = k + 1 == rows.len() && !text.ends_with('\n');
+        for &(n, line) in &rows {
             match read_step::<I, S>(line) {
                 Some((index, step)) if index == steps.len() as u64 => steps.push(step),
                 Some((index, _)) => {
@@ -213,7 +214,6 @@ impl<I: Row, S: Row> Tape<I, S> {
                         format!("step {index}, expected step {}", steps.len()),
                     ));
                 }
-                None if cut => {}
                 None => return Err(error(n, "cannot read the step".into())),
             }
         }
@@ -461,6 +461,32 @@ mod tests {
             assert_eq!(read.input.0.map(f32::to_bits), input.0.map(f32::to_bits));
             assert_eq!(read.after, *after);
         }
+    }
+
+    /// A cut that falls inside the last number still parses, so every unfinished line is left out.
+    #[test]
+    fn a_last_line_without_a_newline_is_left_out() {
+        let last = Ball {
+            at: [3., 4.],
+            v: [1.5, 0.25],
+        };
+        let whole = recording(&[(Thrust([0.; 2]), ball(1., 2.)), (Thrust([0.; 2]), last)]);
+        let in_a_number = &whole[..whole.len() - 2];
+        assert!(in_a_number.ends_with(",0.2"));
+        assert_eq!(
+            Tape::<Thrust, Ball>::parse(in_a_number)
+                .unwrap()
+                .steps
+                .len(),
+            1
+        );
+        let in_the_start_row = &whole[..whole.find("start,,,0,10").unwrap() + 11];
+        assert_eq!(
+            Tape::<Thrust, Ball>::parse(in_the_start_row)
+                .unwrap_err()
+                .to_string(),
+            "line 3: no start row"
+        );
     }
 
     #[test]
