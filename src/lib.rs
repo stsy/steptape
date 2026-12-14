@@ -235,34 +235,38 @@ impl<I: Row, S: Row> Tape<I, S> {
         let rows: Vec<(usize, &str)> = lines.filter(|(_, l)| !l.is_empty()).collect();
         let mut steps = Vec::with_capacity(rows.len());
         for &(n, line) in &rows {
-            match read_step::<I, S>(line) {
-                Some((index, step)) if index == steps.len() as u64 => steps.push(step),
-                Some((index, _)) => {
+            match read_step::<I, S>(line).map_err(|reason| error(n, reason))? {
+                (index, step) if index == steps.len() as u64 => steps.push(step),
+                (index, _) => {
                     return Err(error(
                         n,
                         format!("step {index}, expected step {}", steps.len()),
                     ));
                 }
-                None => return Err(error(n, "cannot read the step".into())),
             }
         }
         Ok(Tape { start, steps })
     }
 }
 
-/// Reads a step line: its number and the step.
-fn read_step<I: Row, S: Row>(line: &str) -> Option<(u64, Step<I, S>)> {
+/// Reads a step line: its number and the step, or what is wrong with it.
+fn read_step<I: Row, S: Row>(line: &str) -> Result<(u64, Step<I, S>), String> {
     let fields: Vec<&str> = line.split(',').collect();
-    let (index, rest) = fields.split_first()?;
-    if rest.len() != I::COLUMNS.len() + S::COLUMNS.len() {
-        return None;
+    let want = 1 + I::COLUMNS.len() + S::COLUMNS.len();
+    if fields.len() != want {
+        return Err(format!("{} fields, expected {want}", fields.len()));
     }
-    let (input, after) = rest.split_at(I::COLUMNS.len());
+    let index = fields[0]
+        .parse()
+        .map_err(|_| format!("step number \"{}\"", fields[0]))?;
+    let (input, after) = fields[1..].split_at(I::COLUMNS.len());
     let step = Step {
-        input: I::read(input)?,
-        after: S::read(after)?,
+        input: I::read(input)
+            .ok_or_else(|| format!("cannot read the input ({})", input.join(",")))?,
+        after: S::read(after)
+            .ok_or_else(|| format!("cannot read the state ({})", after.join(",")))?,
     };
-    Some((index.parse().ok()?, step))
+    Ok((index, step))
 }
 
 /// How far a replayed state is from the recorded one, for replays with a tolerance. Zero when they are the same.
@@ -659,7 +663,15 @@ mod tests {
         );
         assert_eq!(
             parse(&whole.replace("\n0,0,", "\n0,x,")),
-            "line 4: cannot read the step"
+            "line 4: cannot read the input (x,0)"
+        );
+        assert_eq!(
+            parse(&whole.replace("\n0,0,", "\n0,")),
+            "line 4: 6 fields, expected 7"
+        );
+        assert_eq!(
+            parse(&whole.replace("\n0,0,", "\nzero,0,")),
+            "line 4: step number \"zero\""
         );
         assert_eq!(
             parse(&whole.replace("\n1,", "\n2,")),
