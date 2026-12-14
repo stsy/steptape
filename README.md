@@ -125,7 +125,3 @@ velocities, the random seed.
 
 A replay starts from the recorded start state. If your simulation holds more than that (a loaded level, entities
 from the network), set that up the same way before replaying, or the difference will show as drift from step 0.
-
-## License
-
-MIT
