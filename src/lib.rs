@@ -199,8 +199,10 @@ impl<I: Row, S: Row> Tape<I, S> {
     pub fn parse(text: &str) -> Result<Self, ParseError> {
         let error = |line: usize, reason: String| ParseError { line, reason };
         let text = &text[..text.rfind('\n').map_or(0, |end| end + 1)];
+        // A spreadsheet that saves the file back may add a byte order mark, and commas to fill the first line.
+        let text = text.strip_prefix('\u{feff}').unwrap_or(text);
         let mut lines = text.lines().enumerate().map(|(i, l)| (i + 1, l));
-        match lines.next() {
+        match lines.next().map(|(n, l)| (n, l.trim_end_matches(','))) {
             Some((_, VERSION)) => {}
             Some((n, other)) => {
                 return Err(error(
@@ -635,6 +637,19 @@ mod tests {
                 .to_string(),
             "line 3: no start row"
         );
+    }
+
+    /// How a spreadsheet saves it back: a byte order mark, commas to fill the first line, CRLF line ends.
+    #[test]
+    fn a_file_saved_by_a_spreadsheet_reads() {
+        let whole = recording(&[(Thrust([0.5; 2]), ball(1., 2.))]);
+        let saved = format!(
+            "\u{feff}{}",
+            whole
+                .replacen("steptape 1", "steptape 1,,,,,,", 1)
+                .replace('\n', "\r\n")
+        );
+        assert_eq!(Tape::<Thrust, Ball>::parse(&saved), Tape::parse(&whole));
     }
 
     #[test]
