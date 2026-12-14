@@ -329,7 +329,15 @@ impl<I, S: Row> Replay<I, S> {
     }
 
     /// The next step's input, or `None` when the recording is over.
+    ///
+    /// # Panics
+    /// If the step given last was not checked: that step would go unchecked.
     pub fn next_input(&mut self) -> Option<&I> {
+        assert!(
+            !self.unchecked,
+            "step {} was not checked: call check before the next input",
+            self.given - 1
+        );
         let step = self.tape.steps.get(self.given)?;
         self.given += 1;
         self.unchecked = true;
@@ -814,6 +822,14 @@ mod tests {
             steps += 1;
         }
         assert_eq!(steps, 300);
+    }
+
+    #[test]
+    #[should_panic(expected = "step 0 was not checked")]
+    fn every_step_is_checked() {
+        let mut replay = Replay::new(Tape::<Thrust, Ball>::parse(&session()).unwrap());
+        replay.next_input();
+        replay.next_input();
     }
 
     #[test]
