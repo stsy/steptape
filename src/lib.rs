@@ -115,6 +115,16 @@ pub struct Recorder<W: Write, I, S> {
     rows: PhantomData<fn(&I, &S)>,
 }
 
+/// Shows the writer and the steps recorded, without needing `Debug` on the rows.
+impl<W: Write + std::fmt::Debug, I, S> std::fmt::Debug for Recorder<W, I, S> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Recorder")
+            .field("out", &self.out)
+            .field("steps", &self.next)
+            .finish()
+    }
+}
+
 impl<W: Write, I: Row, S: Row> Recorder<W, I, S> {
     /// Writes the version, the column header and the `start` row: the state before the first step.
     pub fn new(mut out: W, start: &S) -> io::Result<Self> {
@@ -577,6 +587,13 @@ mod tests {
     }
 
     /// A line is never split over two writes, so a kill can't leave half a line before a whole one.
+    #[test]
+    fn a_recorder_shows_its_steps() {
+        let mut tape = Recorder::new(Vec::new(), &ball(0., 10.)).unwrap();
+        tape.record(&Thrust([0., 1.]), &ball(0.05, 9.25)).unwrap();
+        assert!(format!("{tape:?}").ends_with("steps: 1 }"));
+    }
+
     #[test]
     fn each_step_is_one_write() {
         let mut tape = Recorder::new(Writes::default(), &ball(0., 10.)).unwrap();
