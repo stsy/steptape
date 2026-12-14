@@ -26,7 +26,7 @@ No dependencies, no unsafe code, one file of source.
 
 ## Use
 
-Not on crates.io yet; take it from git:
+Add it from git:
 
 ```toml
 [dependencies]
