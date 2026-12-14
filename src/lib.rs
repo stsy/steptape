@@ -4,7 +4,6 @@
 //! doesn't, something read the clock, the network or an unseeded random number. steptape writes each step's input
 //! and the state it left behind to a small CSV file, plays the inputs back, and reports the first step whose state
 //! differs from the recording.
-#![forbid(unsafe_code)]
 //!
 //! The file is plain CSV, so it opens in a spreadsheet:
 //!
@@ -18,6 +17,8 @@
 //!
 //! The first line names the format, the second the columns: the input's, then the state's. The `start` row holds
 //! the state before the first step, and each numbered row holds a step's input and the state after it.
+
+#![forbid(unsafe_code)]
 
 use std::io::{self, Write};
 use std::marker::PhantomData;
