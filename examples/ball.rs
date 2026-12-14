@@ -85,7 +85,8 @@ fn input(i: u32) -> Thrust {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let path = std::env::temp_dir().join("steptape-ball.csv");
+    // A name of its own per run, so two users (or two runs) on one machine don't share the file.
+    let path = std::env::temp_dir().join(format!("steptape-ball-{}.csv", std::process::id()));
 
     // Record ten seconds at 60 steps a second.
     let mut ball = Ball {
