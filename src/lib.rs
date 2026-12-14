@@ -5,6 +5,79 @@
 //! and the state it left behind to a small CSV file, plays the inputs back, and reports the first step whose state
 //! differs from the recording.
 //!
+//! A falling body with a push as its input, recorded, read back and replayed:
+//!
+//! ```
+//! use steptape::{Recorder, Replay, Row, Tape};
+//!
+//! /// The input: a push upwards, m/s².
+//! #[derive(Clone, Copy)]
+//! struct Push(f32);
+//!
+//! /// The state checked after each step: height and speed.
+//! #[derive(Clone, Copy)]
+//! struct Body {
+//!     y: f32,
+//!     vy: f32,
+//! }
+//!
+//! impl Row for Push {
+//!     const COLUMNS: &'static [&'static str] = &["push"];
+//!     fn write(&self, out: &mut Vec<String>) {
+//!         out.push(self.0.to_string());
+//!     }
+//!     fn read(f: &[&str]) -> Option<Self> {
+//!         Some(Push(f[0].parse().ok()?))
+//!     }
+//! }
+//!
+//! impl Row for Body {
+//!     const COLUMNS: &'static [&'static str] = &["y", "vy"];
+//!     fn write(&self, out: &mut Vec<String>) {
+//!         out.extend([self.y, self.vy].map(|n| n.to_string()));
+//!     }
+//!     fn read(f: &[&str]) -> Option<Self> {
+//!         Some(Body { y: f[0].parse().ok()?, vy: f[1].parse().ok()? })
+//!     }
+//! }
+//!
+//! fn step(body: &mut Body, push: Push, gravity: f32) {
+//!     body.vy += (push.0 - gravity) / 60.;
+//!     body.y += body.vy / 60.;
+//! }
+//!
+//! // Record 120 steps. Any `Write` will do; a program would use a `LineWriter` around a file.
+//! let mut body = Body { y: 10., vy: 0. };
+//! let mut tape = Recorder::new(Vec::new(), &body)?;
+//! for i in 0..120 {
+//!     let push = Push(if i < 30 { 15. } else { 0. });
+//!     step(&mut body, push, 9.81);
+//!     tape.record(&push, &body)?;
+//! }
+//! let file = String::from_utf8(tape.finish()?)?;
+//!
+//! // Replay with the same rules: no drift.
+//! let mut replay = Replay::new(Tape::parse(&file)?);
+//! let mut body = *replay.start();
+//! replay.run(|&push| {
+//!     step(&mut body, push, 9.81);
+//!     body
+//! });
+//! assert!(replay.first_drift().is_none());
+//!
+//! // Replay where gravity changed: drift from the first step. Both columns differ; the report names the first.
+//! let mut replay = Replay::new(Tape::parse(&file)?);
+//! let mut body = *replay.start();
+//! replay.run(|&push| {
+//!     step(&mut body, push, 9.8);
+//!     body
+//! });
+//! let drift = replay.first_drift().unwrap();
+//! assert_eq!((drift.step, drift.column), (0, "y"));
+//! println!("{replay}");
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
 //! The file is plain CSV, so it opens in a spreadsheet:
 //!
 //! ```text
