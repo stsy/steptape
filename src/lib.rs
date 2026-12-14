@@ -284,7 +284,8 @@ pub trait Compare {
 pub struct Drift {
     /// Counted from 0, as in the file.
     pub step: u64,
-    /// The first column whose field differs.
+    /// The first column whose field differs. With a tolerance this need not be the column that is far off: look at
+    /// `distance` for how far the state is.
     pub column: &'static str,
     pub recorded: String,
     pub replayed: String,
@@ -450,11 +451,17 @@ impl<I, S: Row> std::fmt::Display for Replay<I, S> {
         writeln!(f, "replayed {} of {} steps", self.given, self.len())?;
         match &self.first_drift {
             None => write!(f, "no drift")?,
-            Some(d) => write!(
-                f,
-                "DRIFT from step {}: {} is {} here, {} recorded",
-                d.step, d.column, d.replayed, d.recorded
-            )?,
+            Some(d) => {
+                write!(f, "DRIFT from step {}: ", d.step)?;
+                if let Some(distance) = d.distance {
+                    write!(f, "{distance:.3e} off; first difference: ")?;
+                }
+                write!(
+                    f,
+                    "{} is {} here, {} recorded",
+                    d.column, d.replayed, d.recorded
+                )?;
+            }
         }
         if let Some((tolerance, _)) = self.tolerance {
             write!(f, " (worst {:.3e}, tolerance {tolerance:e})", self.worst)?;
@@ -787,6 +794,26 @@ mod tests {
                 .ends_with("no drift (worst 1.000e-3, tolerance 1e-2)"),
             "{replay}"
         );
+    }
+
+    /// With a tolerance, the report gives the distance, since the first column that differs may only be off a bit.
+    #[test]
+    fn a_tolerance_report_gives_the_distance() {
+        let mut replay = Replay::new(Tape::parse(&session()).unwrap()).tolerance(0.01);
+        let mut b = *replay.start();
+        replay.run(|thrust| {
+            step(&mut b, thrust, 0.);
+            Ball {
+                at: [b.at[0] + 1e-6, b.at[1] + 5.],
+                ..b
+            }
+        });
+        let report = replay.to_string();
+        assert!(
+            report.contains("DRIFT from step 0: 5.000e0 off; first difference: x is "),
+            "{report}"
+        );
+        assert_eq!(replay.first_drift().unwrap().column, "x");
     }
 
     /// A state the exact compare sees but a distance on position alone does not: only the velocity is off.
