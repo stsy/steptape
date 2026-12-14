@@ -129,6 +129,112 @@ impl<W: Write, I: Row, S: Row> Recorder<W, I, S> {
     }
 }
 
+/// A recording read back: the state before the first step, then each step.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Tape<I, S> {
+    pub start: S,
+    pub steps: Vec<Step<I, S>>,
+}
+
+/// One recorded step.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Step<I, S> {
+    /// The input the step ran with.
+    pub input: I,
+    /// The state the step left.
+    pub after: S,
+}
+
+/// A line that could not be read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ParseError {
+    /// Counted from 1, as an editor shows it.
+    pub line: usize,
+    pub reason: String,
+}
+
+impl std::fmt::Display for ParseError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "line {}: {}", self.line, self.reason)
+    }
+}
+
+impl std::error::Error for ParseError {}
+
+impl<I: Row, S: Row> Tape<I, S> {
+    /// Reads a recording. A last line cut short (the program was killed while writing it) is left out. Any other
+    /// line that cannot be read is an error that names it, and so is a step out of order: a lost line would shift
+    /// every step after it.
+    pub fn parse(text: &str) -> Result<Self, ParseError> {
+        let error = |line: usize, reason: String| ParseError { line, reason };
+        let mut lines = text.lines().enumerate().map(|(i, l)| (i + 1, l));
+        match lines.next() {
+            Some((_, VERSION)) => {}
+            Some((n, other)) => {
+                return Err(error(
+                    n,
+                    format!("expected \"{VERSION}\", found \"{other}\""),
+                ));
+            }
+            None => return Err(error(1, "the file is empty".into())),
+        }
+        let want = header::<I, S>();
+        match lines.next() {
+            Some((_, h)) if h == want => {}
+            Some((n, h)) => {
+                return Err(error(
+                    n,
+                    format!("expected the header \"{want}\", found \"{h}\""),
+                ));
+            }
+            None => return Err(error(2, "no column header".into())),
+        }
+        let inputs = I::COLUMNS.len();
+        let start = match lines.next() {
+            Some((n, line)) => match line.split(',').collect::<Vec<_>>().as_slice() {
+                ["start", rest @ ..] if rest.len() == inputs + S::COLUMNS.len() => {
+                    S::read(&rest[inputs..])
+                        .ok_or_else(|| error(n, "cannot read the start state".into()))?
+                }
+                _ => return Err(error(n, "expected the start row".into())),
+            },
+            None => return Err(error(3, "no start row".into())),
+        };
+        let rows: Vec<(usize, &str)> = lines.filter(|(_, l)| !l.is_empty()).collect();
+        let mut steps = Vec::with_capacity(rows.len());
+        for (k, &(n, line)) in rows.iter().enumerate() {
+            let cut = k + 1 == rows.len() && !text.ends_with('\n');
+            match read_step::<I, S>(line) {
+                Some((index, step)) if index == steps.len() as u64 => steps.push(step),
+                Some((index, _)) => {
+                    return Err(error(
+                        n,
+                        format!("step {index}, expected step {}", steps.len()),
+                    ));
+                }
+                None if cut => {}
+                None => return Err(error(n, "cannot read the step".into())),
+            }
+        }
+        Ok(Tape { start, steps })
+    }
+}
+
+/// Reads a step line: its number and the step.
+fn read_step<I: Row, S: Row>(line: &str) -> Option<(u64, Step<I, S>)> {
+    let fields: Vec<&str> = line.split(',').collect();
+    let (index, rest) = fields.split_first()?;
+    if rest.len() != I::COLUMNS.len() + S::COLUMNS.len() {
+        return None;
+    }
+    let (input, after) = rest.split_at(I::COLUMNS.len());
+    let step = Step {
+        input: I::read(input)?,
+        after: S::read(after)?,
+    };
+    Some((index.parse().ok()?, step))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -190,6 +296,65 @@ mod tests {
              start,,,0,10,1.5,0\n\
              0,0,0,0.025,9.5,1.5,0\n\
              1,0,1,0.05,9.25,1.5,0\n"
+        );
+    }
+
+    fn recording(steps: &[(Thrust, Ball)]) -> String {
+        let mut tape = Recorder::new(Vec::new(), &ball(0., 10.)).unwrap();
+        for (input, after) in steps {
+            tape.record(input, after).unwrap();
+        }
+        String::from_utf8(tape.finish().unwrap()).unwrap()
+    }
+
+    /// Every number reads back to the same bits, the awkward ones too.
+    #[test]
+    fn a_recording_reads_back_exactly() {
+        let steps = [
+            (Thrust([0.1, 1. / 3.]), ball(1.0e-7, 20.25)),
+            (Thrust([-0.0, f32::MIN_POSITIVE]), ball(1e30, -3.1)),
+            (Thrust([std::f32::consts::PI, 0.]), ball(f32::MAX, 0.)),
+        ];
+        let tape = Tape::<Thrust, Ball>::parse(&recording(&steps)).unwrap();
+        assert_eq!(tape.start, ball(0., 10.));
+        assert_eq!(tape.steps.len(), 3);
+        for (read, (input, after)) in tape.steps.iter().zip(&steps) {
+            assert_eq!(read.input.0.map(f32::to_bits), input.0.map(f32::to_bits));
+            assert_eq!(read.after, *after);
+        }
+    }
+
+    #[test]
+    fn a_cut_last_line_is_left_out() {
+        let whole = recording(&[
+            (Thrust([0.; 2]), ball(1., 2.)),
+            (Thrust([0.; 2]), ball(3., 4.)),
+        ]);
+        let cut = &whole[..whole.len() - 5];
+        assert_eq!(Tape::<Thrust, Ball>::parse(cut).unwrap().steps.len(), 1);
+    }
+
+    #[test]
+    fn bad_lines_are_errors_that_name_the_line() {
+        let parse = |text: &str| Tape::<Thrust, Ball>::parse(text).unwrap_err().to_string();
+        let whole = recording(&[
+            (Thrust([0.; 2]), ball(1., 2.)),
+            (Thrust([0.; 2]), ball(3., 4.)),
+        ]);
+        assert_eq!(parse(""), "line 1: the file is empty");
+        assert!(parse("seconds,fps\n").starts_with("line 1: expected \"steptape 1\""));
+        assert!(parse(&whole.replace("vy", "speed")).starts_with("line 2: expected the header"));
+        assert_eq!(
+            parse(&whole.replace("start,", "begin,")),
+            "line 3: expected the start row"
+        );
+        assert_eq!(
+            parse(&whole.replace("\n0,0,", "\n0,x,")),
+            "line 4: cannot read the step"
+        );
+        assert_eq!(
+            parse(&whole.replace("\n1,", "\n2,")),
+            "line 5: step 2, expected step 1"
         );
     }
 }
