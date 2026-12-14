@@ -1,0 +1,12 @@
+[package]
+name = "steptape"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+description = "Record the inputs of a fixed-step simulation, replay them, and find the step where it drifts."
+license = "MIT"
+repository = "https://github.com/stsy/steptape"
+keywords = ["replay", "determinism", "simulation", "gamedev", "testing"]
+categories = ["game-development", "simulation", "development-tools::testing"]
+
+[dependencies]
