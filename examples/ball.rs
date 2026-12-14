@@ -8,7 +8,7 @@ use std::fs::File;
 use std::io::LineWriter;
 use std::time::SystemTime;
 
-use steptape::{Compare, Recorder, Replay, Row, Tape};
+use steptape::{Recorder, Replay, Row, Tape};
 
 const DT: f32 = 1. / 60.;
 
@@ -54,13 +54,6 @@ impl Row for Ball {
             vx: n(2)?,
             vy: n(3)?,
         })
-    }
-}
-
-impl Compare for Ball {
-    /// Metres between the two positions.
-    fn distance(&self, recorded: &Self) -> f64 {
-        f64::from((self.x - recorded.x).hypot(self.y - recorded.y))
     }
 }
 
