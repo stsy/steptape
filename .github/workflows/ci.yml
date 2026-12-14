@@ -7,8 +7,9 @@ on:
 
 jobs:
   check:
-    # Our own build machine. It has Rust installed for the runner user.
-    runs-on: [self-hosted, Linux, X64]
+    # A private repository builds on our own machine. A public one uses GitHub's runners, so a pull request from
+    # a fork never runs on our machine.
+    runs-on: ${{ github.event.repository.private && fromJSON('["self-hosted", "Linux", "X64"]') || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
       - run: echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
@@ -16,3 +17,12 @@ jobs:
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test
       - run: cargo run --example ball
+
+  # The oldest Rust that Cargo.toml promises (rust-version).
+  msrv:
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.85
+      - run: cargo test
