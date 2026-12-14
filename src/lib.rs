@@ -211,6 +211,9 @@ impl<I: Row, S: Row> Tape<I, S> {
     /// line without it was cut short when the program was killed, and its last number may be cut too. Any other
     /// line that cannot be read is an error that names it, and so is a step out of order: a lost line would shift
     /// every step after it.
+    ///
+    /// # Panics
+    /// When a column name of `I` or `S` has a comma or a line break, as `Recorder` does.
     pub fn parse(text: &str) -> Result<Self, ParseError> {
         let error = |line: usize, reason: String| ParseError { line, reason };
         let text = &text[..text.rfind('\n').map_or(0, |end| end + 1)];
