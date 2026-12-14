@@ -66,7 +66,18 @@ fn header<I: Row, S: Row>() -> String {
     let mut columns = vec!["step"];
     columns.extend(I::COLUMNS);
     columns.extend(S::COLUMNS);
+    for name in &columns {
+        assert!(
+            plain(name),
+            "column name {name:?} has a comma or a line break"
+        );
+    }
     columns.join(",")
+}
+
+/// A field or column name that can go in a line as it is: no comma, no line break.
+fn plain(field: &str) -> bool {
+    !field.contains([',', '\n', '\r'])
 }
 
 fn fields<R: Row>(row: &R) -> Vec<String> {
@@ -79,10 +90,20 @@ fn fields<R: Row>(row: &R) -> Vec<String> {
         out.len(),
         R::COLUMNS.len()
     );
+    for (field, name) in out.iter().zip(R::COLUMNS) {
+        assert!(
+            plain(field),
+            "field {name} = {field:?} has a comma or a line break"
+        );
+    }
     out
 }
 
 /// Writes a recording: the head when it is made, then a line per step.
+///
+/// # Panics
+/// When a `Row` writes the wrong number of fields, or a field or column name with a comma or a line break: the file
+/// could not be read back.
 ///
 /// Each line is written as soon as the step is recorded. Wrap a file in a `BufWriter` and the recording stays
 /// readable if the program is killed: a cut last line is left out when the file is read.
@@ -418,6 +439,43 @@ mod tests {
             at: [x, y],
             v: [1.5, 0.],
         }
+    }
+
+    struct Label(&'static str);
+
+    impl Row for Label {
+        const COLUMNS: &'static [&'static str] = &["label"];
+        fn write(&self, out: &mut Vec<String>) {
+            out.push(self.0.into());
+        }
+        fn read(fields: &[&str]) -> Option<Self> {
+            Some(Label(fields[0].to_string().leak()))
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "field label = \"a,b\" has a comma")]
+    fn a_field_with_a_comma_is_refused() {
+        let mut tape = Recorder::new(Vec::new(), &ball(0., 0.)).unwrap();
+        tape.record(&Label("a,b"), &ball(0., 0.)).unwrap();
+    }
+
+    struct BadName;
+
+    impl Row for BadName {
+        const COLUMNS: &'static [&'static str] = &["x\ny"];
+        fn write(&self, out: &mut Vec<String>) {
+            out.push("1".into());
+        }
+        fn read(_: &[&str]) -> Option<Self> {
+            Some(BadName)
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "column name \"x\\ny\" has a comma or a line break")]
+    fn a_column_name_with_a_line_break_is_refused() {
+        let _ = Recorder::<_, BadName, Ball>::new(Vec::new(), &ball(0., 0.));
     }
 
     #[test]
