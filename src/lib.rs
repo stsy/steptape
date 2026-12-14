@@ -51,7 +51,7 @@ pub const VERSION: &str = "steptape 1";
 /// }
 /// ```
 pub trait Row: Sized {
-    /// The column names, in the order `write` pushes them. No commas.
+    /// The column names, in the order `write` pushes them. No commas or line breaks.
     const COLUMNS: &'static [&'static str];
 
     /// Pushes one field per column.
@@ -101,14 +101,14 @@ fn fields<R: Row>(row: &R) -> Vec<String> {
 
 /// Writes a recording: the head when it is made, then a line per step.
 ///
-/// # Panics
-/// When a `Row` writes the wrong number of fields, or a field or column name with a comma or a line break: the file
-/// could not be read back.
-///
 /// Each line goes to the writer in one `write_all` as soon as the step is recorded. What reaches the disk when the
 /// program is killed depends on the writer: wrap a file in a `LineWriter` and every recorded step is in the file; a
 /// `BufWriter` is faster but loses the steps still in its buffer (up to 8 KiB). Either way the file stays readable:
 /// a cut last line is left out when it is read.
+///
+/// # Panics
+/// When a `Row` writes the wrong number of fields, or a field or column name with a comma or a line break: the file
+/// could not be read back.
 pub struct Recorder<W: Write, I, S> {
     out: W,
     next: u64,
@@ -448,7 +448,7 @@ impl<I, S: Row + Compare> Replay<I, S> {
 ///
 /// ```text
 /// replayed 600 of 600 steps
-/// DRIFT from step 105: vy is -2.7586544 here, -2.7655542 recorded
+/// DRIFT from step 105: vy is 9.094255 here, 9.0647955 recorded
 /// ```
 impl<I, S: Row> std::fmt::Display for Replay<I, S> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
