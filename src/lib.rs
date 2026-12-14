@@ -105,8 +105,10 @@ fn fields<R: Row>(row: &R) -> Vec<String> {
 /// When a `Row` writes the wrong number of fields, or a field or column name with a comma or a line break: the file
 /// could not be read back.
 ///
-/// Each line is written as soon as the step is recorded. Wrap a file in a `BufWriter` and the recording stays
-/// readable if the program is killed: a cut last line is left out when the file is read.
+/// Each line goes to the writer in one `write_all` as soon as the step is recorded. What reaches the disk when the
+/// program is killed depends on the writer: wrap a file in a `LineWriter` and every recorded step is in the file; a
+/// `BufWriter` is faster but loses the steps still in its buffer (up to 8 KiB). Either way the file stays readable:
+/// a cut last line is left out when it is read.
 pub struct Recorder<W: Write, I, S> {
     out: W,
     next: u64,
@@ -117,9 +119,9 @@ impl<W: Write, I: Row, S: Row> Recorder<W, I, S> {
     /// Writes the version, the column header and the `start` row: the state before the first step.
     pub fn new(mut out: W, start: &S) -> io::Result<Self> {
         let empty = vec![String::new(); I::COLUMNS.len()];
-        writeln!(out, "{VERSION}")?;
-        writeln!(out, "{}", header::<I, S>())?;
-        writeln!(out, "start,{}", [empty, fields(start)].concat().join(","))?;
+        let start = [empty, fields(start)].concat().join(",");
+        let head = format!("{VERSION}\n{}\nstart,{start}\n", header::<I, S>());
+        out.write_all(head.as_bytes())?;
         Ok(Self {
             out,
             next: 0,
@@ -129,10 +131,16 @@ impl<W: Write, I: Row, S: Row> Recorder<W, I, S> {
 
     /// Writes one step: the input it ran with and the state it left.
     pub fn record(&mut self, input: &I, after: &S) -> io::Result<()> {
-        let line = [fields(input), fields(after)].concat().join(",");
-        writeln!(self.out, "{},{line}", self.next)?;
+        let fields = [fields(input), fields(after)].concat().join(",");
+        let line = format!("{},{fields}\n", self.next);
+        self.out.write_all(line.as_bytes())?;
         self.next += 1;
         Ok(())
+    }
+
+    /// Flushes the writer, so what was recorded so far is in the file.
+    pub fn flush(&mut self) -> io::Result<()> {
+        self.out.flush()
     }
 
     /// The steps recorded so far.
@@ -476,6 +484,30 @@ mod tests {
     #[should_panic(expected = "column name \"x\\ny\" has a comma or a line break")]
     fn a_column_name_with_a_line_break_is_refused() {
         let _ = Recorder::<_, BadName, Ball>::new(Vec::new(), &ball(0., 0.));
+    }
+
+    /// Counts the writes it gets.
+    #[derive(Default)]
+    struct Writes(Vec<Vec<u8>>);
+
+    impl Write for Writes {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            self.0.push(buf.to_vec());
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// A line is never split over two writes, so a kill can't leave half a line before a whole one.
+    #[test]
+    fn each_step_is_one_write() {
+        let mut tape = Recorder::new(Writes::default(), &ball(0., 10.)).unwrap();
+        tape.record(&Thrust([0., 1.]), &ball(0.05, 9.25)).unwrap();
+        let writes = tape.finish().unwrap().0;
+        assert_eq!(writes.len(), 2);
+        assert_eq!(writes[1], b"0,0,1,0.05,9.25,1.5,0\n");
     }
 
     #[test]

@@ -5,7 +5,7 @@
 //! cargo run --example ball
 //! ```
 use std::fs::File;
-use std::io::BufWriter;
+use std::io::LineWriter;
 use std::time::SystemTime;
 
 use steptape::{Compare, Recorder, Replay, Row, Tape};
@@ -95,7 +95,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         vx: 1.,
         vy: 0.,
     };
-    let mut tape = Recorder::new(BufWriter::new(File::create(&path)?), &ball)?;
+    let mut tape = Recorder::new(LineWriter::new(File::create(&path)?), &ball)?;
     for i in 0..600 {
         step(&mut ball, input(i), || 0.8);
         tape.record(&input(i), &ball)?;

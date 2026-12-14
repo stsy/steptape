@@ -60,7 +60,8 @@ impl steptape::Compare for Ball {
 Record while the simulation runs:
 
 ```rust
-let mut tape = Recorder::new(BufWriter::new(File::create("inputs.csv")?), &ball)?;
+// LineWriter puts each step in the file as it is recorded, so a crash keeps them all.
+let mut tape = Recorder::new(LineWriter::new(File::create("inputs.csv")?), &ball)?;
 loop {
     let input = read_input();
     step(&mut ball, input);
