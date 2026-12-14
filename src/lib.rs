@@ -235,6 +235,144 @@ fn read_step<I: Row, S: Row>(line: &str) -> Option<(u64, Step<I, S>)> {
     Some((index.parse().ok()?, step))
 }
 
+/// How far a replayed state is from the recorded one. Zero when they are the same.
+///
+/// For positions this is usually the distance in metres; it can be anything that grows with the difference. A
+/// replay counts a step as drifted when this is above its tolerance (0 unless set).
+pub trait Compare {
+    fn distance(&self, recorded: &Self) -> f64;
+}
+
+/// The first step whose state was off.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Drift {
+    /// Counted from 0, as in the file.
+    pub step: u64,
+    pub distance: f64,
+}
+
+/// Plays a recording back step by step and compares each replayed state with the recorded one.
+///
+/// Set your simulation to `start()`, then either hand `run` a closure that steps it, or drive it yourself from your
+/// own loop with `next_input` and `check`. Print the replay for a report.
+#[derive(Clone, Debug)]
+pub struct Replay<I, S> {
+    tape: Tape<I, S>,
+    tolerance: f64,
+    /// The steps given so far.
+    given: usize,
+    /// The step given last is still to be checked.
+    unchecked: bool,
+    first_drift: Option<Drift>,
+    worst: f64,
+}
+
+impl<I, S: Compare> Replay<I, S> {
+    pub fn new(tape: Tape<I, S>) -> Self {
+        Self {
+            tape,
+            tolerance: 0.,
+            given: 0,
+            unchecked: false,
+            first_drift: None,
+            worst: 0.,
+        }
+    }
+
+    /// A distance up to this is not drift. The default is 0: any difference is.
+    pub fn tolerance(mut self, tolerance: f64) -> Self {
+        self.tolerance = tolerance;
+        self
+    }
+
+    /// The state before the first step. Put your simulation here before replaying.
+    pub fn start(&self) -> &S {
+        &self.tape.start
+    }
+
+    /// The next step's input, or `None` when the recording is over.
+    pub fn next_input(&mut self) -> Option<&I> {
+        let step = self.tape.steps.get(self.given)?;
+        self.given += 1;
+        self.unchecked = true;
+        Some(&step.input)
+    }
+
+    /// Compares the state the step just given left with the recorded one, and returns the distance.
+    ///
+    /// # Panics
+    /// If no step was given since the last check.
+    pub fn check(&mut self, state: &S) -> f64 {
+        assert!(
+            std::mem::take(&mut self.unchecked),
+            "check without a step: call next_input first"
+        );
+        let distance = state.distance(&self.tape.steps[self.given - 1].after);
+        self.worst = self.worst.max(distance);
+        if distance > self.tolerance && self.first_drift.is_none() {
+            self.first_drift = Some(Drift {
+                step: self.given as u64 - 1,
+                distance,
+            });
+        }
+        distance
+    }
+
+    /// Plays the rest of the recording: `step` runs your simulation one step with the input and returns the state
+    /// it left.
+    pub fn run(&mut self, mut step: impl FnMut(&I) -> S) -> &Self {
+        while let Some(input) = self.next_input() {
+            let state = step(input);
+            self.check(&state);
+        }
+        self
+    }
+
+    /// The first step that drifted, if any did.
+    pub fn first_drift(&self) -> Option<Drift> {
+        self.first_drift
+    }
+
+    /// The largest distance of any step checked.
+    pub fn worst(&self) -> f64 {
+        self.worst
+    }
+
+    /// The steps replayed so far.
+    pub fn replayed(&self) -> usize {
+        self.given
+    }
+
+    /// The steps in the recording.
+    pub fn len(&self) -> usize {
+        self.tape.steps.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.tape.steps.is_empty()
+    }
+}
+
+/// The report: how much was replayed and where it drifted.
+///
+/// ```text
+/// replayed 400 of 400 steps
+/// DRIFT from step 212: 0.0031 off (worst 0.84)
+/// ```
+impl<I, S: Compare> std::fmt::Display for Replay<I, S> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        writeln!(f, "replayed {} of {} steps", self.given, self.len())?;
+        match self.first_drift {
+            None => write!(f, "no drift (worst {})", self.worst),
+            Some(d) => write!(
+                f,
+                "DRIFT from step {}: {} off (worst {})",
+                d.step, d.distance, self.worst
+            ),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -356,5 +494,113 @@ mod tests {
             parse(&whole.replace("\n1,", "\n2,")),
             "line 5: step 2, expected step 1"
         );
+    }
+
+    impl Compare for Ball {
+        fn distance(&self, recorded: &Self) -> f64 {
+            let (dx, dy) = (self.at[0] - recorded.at[0], self.at[1] - recorded.at[1]);
+            f64::from(dx.hypot(dy))
+        }
+    }
+
+    /// A ball falling with the thrust it is given, bouncing on a floor at `floor`.
+    fn step(ball: &mut Ball, thrust: &Thrust, floor: f32) {
+        const DT: f32 = 1. / 60.;
+        ball.v[0] += thrust.0[0] * DT;
+        ball.v[1] += (thrust.0[1] - 9.81) * DT;
+        ball.at[0] += ball.v[0] * DT;
+        ball.at[1] += ball.v[1] * DT;
+        if ball.at[1] < floor {
+            ball.at[1] = floor;
+            ball.v[1] = -ball.v[1] * 0.8;
+        }
+    }
+
+    /// Records 300 steps of the ball on a floor at 0.
+    fn session() -> String {
+        let mut b = ball(0., 10.);
+        let mut tape = Recorder::new(Vec::new(), &b).unwrap();
+        for i in 0..300 {
+            let thrust = Thrust([(i as f32 * 0.1).sin(), if i % 50 < 5 { 30. } else { 0. }]);
+            step(&mut b, &thrust, 0.);
+            tape.record(&thrust, &b).unwrap();
+        }
+        String::from_utf8(tape.finish().unwrap()).unwrap()
+    }
+
+    fn replay_on(floor: f32) -> Replay<Thrust, Ball> {
+        let mut replay = Replay::new(Tape::parse(&session()).unwrap());
+        let mut b = *replay.start();
+        replay.run(|thrust| {
+            step(&mut b, thrust, floor);
+            b
+        });
+        replay
+    }
+
+    #[test]
+    fn the_same_rules_replay_to_the_bit() {
+        let replay = replay_on(0.);
+        assert_eq!(replay.replayed(), 300);
+        assert_eq!(replay.first_drift(), None);
+        assert_eq!(replay.worst(), 0.);
+        assert_eq!(
+            replay.to_string(),
+            "replayed 300 of 300 steps\nno drift (worst 0)"
+        );
+    }
+
+    #[test]
+    fn other_rules_drift_from_the_step_they_differ() {
+        let replay = replay_on(0.5);
+        let drift = replay.first_drift().expect("a higher floor drifts");
+        // The ball first goes below 0.5 a few steps before it reaches the floor at 0.
+        let first_bounce = Tape::<Thrust, Ball>::parse(&session())
+            .unwrap()
+            .steps
+            .iter()
+            .position(|s| s.after.at[1] < 0.5)
+            .unwrap() as u64;
+        assert_eq!(drift.step, first_bounce);
+        assert!(
+            replay
+                .to_string()
+                .contains(&format!("DRIFT from step {first_bounce}: "))
+        );
+    }
+
+    #[test]
+    fn a_tolerance_lets_small_differences_pass() {
+        let mut replay = Replay::new(Tape::parse(&session()).unwrap()).tolerance(0.01);
+        let mut b = *replay.start();
+        replay.run(|thrust| {
+            step(&mut b, thrust, 0.);
+            // Reported a millimetre off, every step.
+            Ball {
+                at: [b.at[0] + 0.001, b.at[1]],
+                ..b
+            }
+        });
+        assert_eq!(replay.first_drift(), None);
+        assert!(replay.worst() > 0.);
+    }
+
+    #[test]
+    fn a_loop_can_drive_the_replay() {
+        let mut replay = Replay::<Thrust, Ball>::new(Tape::parse(&session()).unwrap());
+        let mut b = *replay.start();
+        let mut steps = 0;
+        while let Some(&thrust) = replay.next_input() {
+            step(&mut b, &thrust, 0.);
+            assert_eq!(replay.check(&b), 0.);
+            steps += 1;
+        }
+        assert_eq!(steps, 300);
+    }
+
+    #[test]
+    #[should_panic(expected = "check without a step")]
+    fn a_check_needs_a_step() {
+        Replay::new(Tape::<Thrust, Ball>::parse(&session()).unwrap()).check(&ball(0., 0.));
     }
 }
