@@ -102,14 +102,14 @@ fn the_recorded_session_replays_exactly() {
 
 ## The file
 
-Plain CSV, so it opens in a spreadsheet next to your own plots.
+Plain CSV, so it opens in a spreadsheet. These are the first lines `cargo run --example ball` writes:
 
 ```text
 steptape 1
 step,thrust_x,thrust_y,x,y,vx,vy
 start,,,0,5,1,0
-0,4,60,0.0172,5.0063,1.0667,0.8365
-1,4,60,0.0350,5.0188,1.1333,1.6730
+0,4,60,0.01777778,5.013942,1.0666667,0.83650005
+1,4,60,0.036666673,5.0418253,1.1333334,1.6730001
 ```
 
 The first line names the format and the second the columns: the input's, then the state's. The `start` row is the

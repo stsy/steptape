@@ -11,9 +11,9 @@
 //! ```text
 //! steptape 1
 //! step,thrust_x,thrust_y,x,y,vx,vy
-//! start,,,0,10,1.5,0
-//! 0,0,0,0.025,9.997,1.5,-0.16
-//! 1,0,1,0.05,9.993,1.5,-0.3
+//! start,,,0,5,1,0
+//! 0,4,60,0.01777778,5.013942,1.0666667,0.83650005
+//! 1,4,60,0.036666673,5.0418253,1.1333334,1.6730001
 //! ```
 //!
 //! The first line names the format, the second the columns: the input's, then the state's. The `start` row holds
