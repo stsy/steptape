@@ -80,6 +80,8 @@ fn input(i: u32) -> Thrust {
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // In the build folder: one per checkout, removed by `cargo clean`, never in a shared temp folder.
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/ball.csv");
+    // The build folder may be elsewhere (CARGO_TARGET_DIR, a workspace), so make sure this one exists.
+    std::fs::create_dir_all(path.parent().unwrap())?;
 
     // Record ten seconds at 60 steps a second.
     let mut ball = Ball {
