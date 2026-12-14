@@ -1,5 +1,5 @@
-//! A bouncing ball, recorded to `target/ball.csv` and replayed twice: once with the same rules, and once with a bug that reads
-//! the clock when the ball bounces.
+//! A bouncing ball, recorded to `target/ball.csv` and replayed twice: once with the same rules, and once with a bug
+//! that reads the clock when the ball bounces.
 //!
 //! ```sh
 //! cargo run --example ball
