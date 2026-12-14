@@ -8,5 +8,6 @@ license = "MIT"
 repository = "https://github.com/stsy/steptape"
 keywords = ["replay", "determinism", "simulation", "gamedev", "testing"]
 categories = ["game-development", "simulation", "development-tools::testing"]
+exclude = [".github"]
 
 [dependencies]
