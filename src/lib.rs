@@ -406,13 +406,13 @@ impl<I, S: Row> Replay<I, S> {
     }
 
     /// The steps replayed so far.
-    pub fn replayed(&self) -> usize {
-        self.given
+    pub fn replayed(&self) -> u64 {
+        self.given as u64
     }
 
     /// The steps in the recording.
-    pub fn len(&self) -> usize {
-        self.tape.steps.len()
+    pub fn len(&self) -> u64 {
+        self.tape.steps.len() as u64
     }
 
     pub fn is_empty(&self) -> bool {
