@@ -1,5 +1,7 @@
 # steptape
 
+[![ci](https://github.com/stsy/steptape/actions/workflows/ci.yml/badge.svg)](https://github.com/stsy/steptape/actions/workflows/ci.yml)
+
 Record the inputs of a fixed-step simulation, replay them, and find the step where it drifts.
 
 A game or simulation that steps at a fixed rate should end in the same state when it gets the same inputs, down to
