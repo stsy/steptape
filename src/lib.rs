@@ -265,54 +265,62 @@ fn read_step<I: Row, S: Row>(line: &str) -> Option<(u64, Step<I, S>)> {
     Some((index.parse().ok()?, step))
 }
 
-/// How far a replayed state is from the recorded one. Zero when they are the same.
+/// How far a replayed state is from the recorded one, for replays with a tolerance. Zero when they are the same.
 ///
-/// For positions this is usually the distance in metres; it can be anything that grows with the difference. A
-/// replay counts a step as drifted when this is above its tolerance (0 unless set).
+/// For positions this is usually the distance in metres; it can be anything that grows with the difference. A replay
+/// without a tolerance doesn't need it: it compares the fields `Row::write` gives, so it sees every bit.
 pub trait Compare {
     fn distance(&self, recorded: &Self) -> f64;
 }
 
-/// The first step whose state was off.
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// The first step that drifted, and what was off.
+#[derive(Clone, Debug, PartialEq)]
 pub struct Drift {
     /// Counted from 0, as in the file.
     pub step: u64,
-    pub distance: f64,
+    /// The first column whose field differs.
+    pub column: &'static str,
+    pub recorded: String,
+    pub replayed: String,
+    /// `Compare::distance`, when the replay has a tolerance.
+    pub distance: Option<f64>,
 }
+
+/// `Compare::distance` for a state type.
+type Distance<S> = fn(&S, &S) -> f64;
 
 /// Plays a recording back step by step and compares each replayed state with the recorded one.
 ///
 /// Set your simulation to `start()`, then either hand `run` a closure that steps it, or drive it yourself from your
 /// own loop with `next_input` and `check`. Print the replay for a report.
+///
+/// A step drifted when any field of its state differs from the recording, to the last bit. With a `tolerance`, it
+/// drifted when `Compare::distance` is above the tolerance (or NaN).
 #[derive(Clone, Debug)]
 pub struct Replay<I, S> {
     tape: Tape<I, S>,
-    tolerance: f64,
+    /// The tolerance and the distance it applies to.
+    tolerance: Option<(f64, Distance<S>)>,
     /// The steps given so far.
     given: usize,
     /// The step given last is still to be checked.
     unchecked: bool,
     first_drift: Option<Drift>,
+    /// The largest distance so far, with a tolerance. NaN counts as infinite.
     worst: f64,
 }
 
-impl<I, S: Compare> Replay<I, S> {
+impl<I, S: Row> Replay<I, S> {
+    /// A replay that counts any difference as drift.
     pub fn new(tape: Tape<I, S>) -> Self {
         Self {
             tape,
-            tolerance: 0.,
+            tolerance: None,
             given: 0,
             unchecked: false,
             first_drift: None,
             worst: 0.,
         }
-    }
-
-    /// A distance up to this is not drift. The default is 0: any difference is.
-    pub fn tolerance(mut self, tolerance: f64) -> Self {
-        self.tolerance = tolerance;
-        self
     }
 
     /// The state before the first step. Put your simulation here before replaying.
@@ -328,24 +336,45 @@ impl<I, S: Compare> Replay<I, S> {
         Some(&step.input)
     }
 
-    /// Compares the state the step just given left with the recorded one, and returns the distance.
+    /// Compares the state the step just given left with the recorded one. True when the step drifted.
     ///
     /// # Panics
     /// If no step was given since the last check.
-    pub fn check(&mut self, state: &S) -> f64 {
+    pub fn check(&mut self, state: &S) -> bool {
         assert!(
             std::mem::take(&mut self.unchecked),
             "check without a step: call next_input first"
         );
-        let distance = state.distance(&self.tape.steps[self.given - 1].after);
-        self.worst = self.worst.max(distance);
-        if distance > self.tolerance && self.first_drift.is_none() {
+        let recorded = &self.tape.steps[self.given - 1].after;
+        let replayed = fields(state);
+        let Some((i, field)) = fields(recorded)
+            .into_iter()
+            .enumerate()
+            .find(|(i, f)| *f != replayed[*i])
+        else {
+            return false;
+        };
+        let distance = match self.tolerance {
+            None => None,
+            Some((tolerance, distance)) => {
+                let d = distance(state, recorded);
+                self.worst = self.worst.max(if d.is_nan() { f64::INFINITY } else { d });
+                if d <= tolerance {
+                    return false;
+                }
+                Some(d)
+            }
+        };
+        if self.first_drift.is_none() {
             self.first_drift = Some(Drift {
                 step: self.given as u64 - 1,
+                column: S::COLUMNS[i],
+                recorded: field,
+                replayed: replayed[i].clone(),
                 distance,
             });
         }
-        distance
+        true
     }
 
     /// Plays the rest of the recording: `step` runs your simulation one step with the input and returns the state
@@ -359,13 +388,13 @@ impl<I, S: Compare> Replay<I, S> {
     }
 
     /// The first step that drifted, if any did.
-    pub fn first_drift(&self) -> Option<Drift> {
-        self.first_drift
+    pub fn first_drift(&self) -> Option<&Drift> {
+        self.first_drift.as_ref()
     }
 
-    /// The largest distance of any step checked.
-    pub fn worst(&self) -> f64 {
-        self.worst
+    /// The largest `Compare::distance` of any step, with a tolerance. NaN counts as infinite.
+    pub fn worst(&self) -> Option<f64> {
+        self.tolerance.map(|_| self.worst)
     }
 
     /// The steps replayed so far.
@@ -383,23 +412,40 @@ impl<I, S: Compare> Replay<I, S> {
     }
 }
 
+impl<I, S: Row + Compare> Replay<I, S> {
+    /// A distance up to this is not drift. Use it when exact replays are more than you need, for example when
+    /// recordings move between machines whose floats differ.
+    ///
+    /// # Panics
+    /// If the tolerance is negative or NaN.
+    pub fn tolerance(mut self, tolerance: f64) -> Self {
+        assert!(tolerance >= 0., "tolerance {tolerance} is not 0 or more");
+        self.tolerance = Some((tolerance, S::distance));
+        self
+    }
+}
+
 /// The report: how much was replayed and where it drifted.
 ///
 /// ```text
-/// replayed 400 of 400 steps
-/// DRIFT from step 212: 0.0031 off (worst 0.84)
+/// replayed 600 of 600 steps
+/// DRIFT from step 105: vy is -2.7586544 here, -2.7655542 recorded
 /// ```
-impl<I, S: Compare> std::fmt::Display for Replay<I, S> {
+impl<I, S: Row> std::fmt::Display for Replay<I, S> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         writeln!(f, "replayed {} of {} steps", self.given, self.len())?;
-        match self.first_drift {
-            None => write!(f, "no drift (worst {})", self.worst),
+        match &self.first_drift {
+            None => write!(f, "no drift")?,
             Some(d) => write!(
                 f,
-                "DRIFT from step {}: {} off (worst {})",
-                d.step, d.distance, self.worst
-            ),
+                "DRIFT from step {}: {} is {} here, {} recorded",
+                d.step, d.column, d.replayed, d.recorded
+            )?,
         }
+        if let Some((tolerance, _)) = self.tolerance {
+            write!(f, " (worst {:.3e}, tolerance {tolerance:e})", self.worst)?;
+        }
+        Ok(())
     }
 }
 
@@ -660,11 +706,8 @@ mod tests {
         let replay = replay_on(0.);
         assert_eq!(replay.replayed(), 300);
         assert_eq!(replay.first_drift(), None);
-        assert_eq!(replay.worst(), 0.);
-        assert_eq!(
-            replay.to_string(),
-            "replayed 300 of 300 steps\nno drift (worst 0)"
-        );
+        assert_eq!(replay.worst(), None);
+        assert_eq!(replay.to_string(), "replayed 300 of 300 steps\nno drift");
     }
 
     #[test]
@@ -679,10 +722,13 @@ mod tests {
             .position(|s| s.after.at[1] < 0.5)
             .unwrap() as u64;
         assert_eq!(drift.step, first_bounce);
+        assert_eq!(drift.column, "y");
+        assert_eq!(drift.replayed, "0.5");
+        assert_eq!(drift.distance, None);
+        let report = replay.to_string();
         assert!(
-            replay
-                .to_string()
-                .contains(&format!("DRIFT from step {first_bounce}: "))
+            report.contains(&format!("DRIFT from step {first_bounce}: y is 0.5 here, ")),
+            "{report}"
         );
     }
 
@@ -699,7 +745,62 @@ mod tests {
             }
         });
         assert_eq!(replay.first_drift(), None);
-        assert!(replay.worst() > 0.);
+        assert!(replay.worst().unwrap() > 0.);
+        assert!(
+            replay
+                .to_string()
+                .ends_with("no drift (worst 1.000e-3, tolerance 1e-2)"),
+            "{replay}"
+        );
+    }
+
+    /// A state the exact compare sees but a distance on position alone does not: only the velocity is off.
+    #[test]
+    fn exact_replays_see_every_field() {
+        let mut replay = Replay::new(Tape::parse(&session()).unwrap());
+        let mut b = *replay.start();
+        replay.run(|thrust| {
+            step(&mut b, thrust, 0.);
+            Ball {
+                v: [b.v[0], b.v[1] + 1e-6],
+                ..b
+            }
+        });
+        let drift = replay.first_drift().unwrap();
+        assert_eq!((drift.step, drift.column), (0, "vy"));
+    }
+
+    #[test]
+    fn a_nan_is_drift_with_or_without_a_tolerance() {
+        let nan_from = |replay: Replay<Thrust, Ball>| {
+            let mut replay = replay;
+            let mut b = *replay.start();
+            let mut i = 0;
+            replay.run(|thrust| {
+                step(&mut b, thrust, 0.);
+                i += 1;
+                if i > 10 {
+                    Ball {
+                        at: [f32::NAN, b.at[1]],
+                        ..b
+                    }
+                } else {
+                    b
+                }
+            });
+            replay
+        };
+        let exact = nan_from(Replay::new(Tape::parse(&session()).unwrap()));
+        assert_eq!(exact.first_drift().unwrap().replayed, "NaN");
+        let loose = nan_from(Replay::new(Tape::parse(&session()).unwrap()).tolerance(1.));
+        assert_eq!(loose.first_drift().unwrap().step, 10);
+        assert_eq!(loose.worst(), Some(f64::INFINITY));
+    }
+
+    #[test]
+    #[should_panic(expected = "tolerance NaN is not 0 or more")]
+    fn a_nan_tolerance_is_refused() {
+        let _ = Replay::new(Tape::<Thrust, Ball>::parse(&session()).unwrap()).tolerance(f64::NAN);
     }
 
     #[test]
@@ -709,7 +810,7 @@ mod tests {
         let mut steps = 0;
         while let Some(&thrust) = replay.next_input() {
             step(&mut b, &thrust, 0.);
-            assert_eq!(replay.check(&b), 0.);
+            assert!(!replay.check(&b));
             steps += 1;
         }
         assert_eq!(steps, 300);
