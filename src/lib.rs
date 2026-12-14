@@ -354,7 +354,8 @@ impl<I, S: Row> Replay<I, S> {
     /// Compares the state the step just given left with the recorded one. True when the step drifted.
     ///
     /// # Panics
-    /// If no step was given since the last check.
+    /// If no step was given since the last check, or when `Row::write` gives the wrong number of fields or a field
+    /// with a comma or a line break.
     pub fn check(&mut self, state: &S) -> bool {
         assert!(
             std::mem::take(&mut self.unchecked),
@@ -394,6 +395,9 @@ impl<I, S: Row> Replay<I, S> {
 
     /// Plays the rest of the recording: `step` runs your simulation one step with the input and returns the state
     /// it left.
+    ///
+    /// # Panics
+    /// As `check` does.
     pub fn run(&mut self, mut step: impl FnMut(&I) -> S) -> &Self {
         while let Some(input) = self.next_input() {
             let state = step(input);
