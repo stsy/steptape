@@ -7,8 +7,9 @@ on:
 
 jobs:
   check:
-    # A private repository builds on our own machine. A public one uses GitHub's runners, so a pull request from
-    # a fork never runs on our machine.
+    # A private repository builds on our own machine, a public one on GitHub's runners. This line alone does not keep
+    # pull requests off our machine: a fork can edit this file. Remove the self-hosted runner from the repository
+    # before making it public.
     runs-on: ${{ github.event.repository.private && fromJSON('["self-hosted", "Linux", "X64"]') || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
