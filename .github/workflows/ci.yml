@@ -7,13 +7,9 @@ on:
 
 jobs:
   check:
-    # A private repository builds on our own machine, a public one on GitHub's runners. This line alone does not keep
-    # pull requests off our machine: a fork can edit this file. Remove the self-hosted runner from the repository
-    # before making it public.
-    runs-on: ${{ github.event.repository.private && fromJSON('["self-hosted", "Linux", "X64"]') || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
       - run: cargo fmt --check
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test
@@ -21,7 +17,6 @@ jobs:
 
   # The oldest Rust that Cargo.toml promises (rust-version).
   msrv:
-    if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
