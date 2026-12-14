@@ -26,11 +26,8 @@ No dependencies, no unsafe code, one file of source.
 
 ## Use
 
-Add it from git:
-
-```toml
-[dependencies]
-steptape = { git = "https://github.com/stsy/steptape" }
+```sh
+cargo add steptape
 ```
 
 Implement `Row` for your step's input and for the state you want checked after each step. `Row` is column names,
