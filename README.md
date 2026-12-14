@@ -9,7 +9,7 @@ file, plays the inputs back, and tells you the first step whose state differs.
 
 ```text
 $ cargo run --example ball
-recorded /tmp/steptape-ball-48213.csv
+recorded target/ball.csv
 
 same rules:
 replayed 600 of 600 steps

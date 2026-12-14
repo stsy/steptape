@@ -1,4 +1,4 @@
-//! A bouncing ball, recorded to a file and replayed twice: once with the same rules, and once with a bug that reads
+//! A bouncing ball, recorded to `target/ball.csv` and replayed twice: once with the same rules, and once with a bug that reads
 //! the clock when the ball bounces.
 //!
 //! ```sh
@@ -78,8 +78,8 @@ fn input(i: u32) -> Thrust {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // A name of its own per run, so two users (or two runs) on one machine don't share the file.
-    let path = std::env::temp_dir().join(format!("steptape-ball-{}.csv", std::process::id()));
+    // In the build folder: one per checkout, removed by `cargo clean`, never in a shared temp folder.
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/ball.csv");
 
     // Record ten seconds at 60 steps a second.
     let mut ball = Ball {
@@ -94,7 +94,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         tape.record(&input(i), &ball)?;
     }
     tape.finish()?;
-    println!("recorded {}\n", path.display());
+    println!("recorded target/ball.csv\n");
 
     // Replay with the same rules: no drift.
     let text = std::fs::read_to_string(&path)?;
