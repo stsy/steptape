@@ -19,6 +19,7 @@
 //! the state before the first step, and each numbered row holds a step's input and the state after it.
 
 #![forbid(unsafe_code)]
+#![warn(missing_docs)]
 
 use std::io::{self, Write};
 use std::marker::PhantomData;
@@ -158,6 +159,7 @@ impl<W: Write, I: Row, S: Row> Recorder<W, I, S> {
         self.next
     }
 
+    /// No step recorded yet.
     pub fn is_empty(&self) -> bool {
         self.next == 0
     }
@@ -172,7 +174,9 @@ impl<W: Write, I: Row, S: Row> Recorder<W, I, S> {
 /// A recording read back: the state before the first step, then each step.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Tape<I, S> {
+    /// The state before the first step.
     pub start: S,
+    /// The recorded steps, in order.
     pub steps: Vec<Step<I, S>>,
 }
 
@@ -190,6 +194,7 @@ pub struct Step<I, S> {
 pub struct ParseError {
     /// Counted from 1, as an editor shows it.
     pub line: usize,
+    /// What is wrong with the line.
     pub reason: String,
 }
 
@@ -291,6 +296,7 @@ fn read_step<I: Row, S: Row>(line: &str) -> Result<(u64, Step<I, S>), String> {
 /// For positions this is usually the distance in metres; it can be anything that grows with the difference. A replay
 /// without a tolerance doesn't need it: it compares the fields `Row::write` gives, so it sees every bit.
 pub trait Compare {
+    /// How far `self` (replayed) is from `recorded`: 0 when they are the same, more the further apart.
     fn distance(&self, recorded: &Self) -> f64;
 }
 
@@ -302,7 +308,9 @@ pub struct Drift {
     /// The first column whose field differs. With a tolerance this need not be the column that is far off: look at
     /// `distance` for how far the state is.
     pub column: &'static str,
+    /// The field in the recording.
     pub recorded: String,
+    /// The field the replay gave.
     pub replayed: String,
     /// `Compare::distance`, when the replay has a tolerance.
     pub distance: Option<f64>,
@@ -441,6 +449,7 @@ impl<I, S: Row> Replay<I, S> {
         self.tape.steps.len() as u64
     }
 
+    /// The recording has no steps.
     pub fn is_empty(&self) -> bool {
         self.tape.steps.is_empty()
     }
